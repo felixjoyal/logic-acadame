@@ -164,6 +164,7 @@
     elapsedTime: 0,
     score: 0,
     bestScore: 0,
+    lastBreakdown: null,
     won: false,
     history: [], // stack of { playerRow, playerCol, playerDir, pushedFrom, pushedTo }
     hoverCell: null,
@@ -281,6 +282,7 @@
 
     state.moves = 0;
     state.elapsedTime = 0;
+    state.lastBreakdown = null;
     state.won = false;
     state.history = [];
     computeBoardRect();
@@ -342,6 +344,16 @@
 
   function countLockedTargets() {
     return state.targets.reduce((acc, { r, c }) => acc + (state.blocks[r][c] ? 1 : 0), 0);
+  }
+
+  function calculateLevelScore(moves, par) {
+    const base = 300;
+    const diff = moves - par;
+    const efficiencyBonus =
+      diff <= 0 ? 400 + Math.abs(diff) * 50 : Math.max(0, 400 - diff * 25);
+    const total = base + efficiencyBonus;
+    const rating = diff <= 0 ? "S" : diff <= 3 ? "A" : diff <= 7 ? "B" : "C";
+    return { base, efficiencyBonus, total, rating };
   }
 
   function spawnBurst(cx, cy, color, count = 14) {
@@ -495,8 +507,9 @@
       p.animState = "win";
       p.stateTimer = 999;
       const lvl = LEVELS[state.levelIndex];
-      const bonus = Math.max(100, 500 - Math.max(0, state.moves - lvl.par) * 25);
-      state.score += bonus;
+      const breakdown = calculateLevelScore(state.moves, lvl.par);
+      state.lastBreakdown = breakdown;
+      state.score += breakdown.total;
       if (state.score > state.bestScore) {
         state.bestScore = state.score;
         try {
@@ -1263,11 +1276,21 @@
       ctx.fillText(
         `Completed in ${state.moves} moves  •  Time ${formatTime(state.elapsedTime)}  •  Par ${lvl.par}`,
         b.left + b.width / 2,
-        b.top + b.height / 2 + 18
+        b.top + b.height / 2 + 16
       );
+      if (state.lastBreakdown) {
+        const bd = state.lastBreakdown;
+        ctx.fillStyle = "#fbbf24";
+        ctx.font = "700 15px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(
+          `Rank ${bd.rating}  •  +${bd.total} pts (${bd.base} clear + ${bd.efficiencyBonus} efficiency)`,
+          b.left + b.width / 2,
+          b.top + b.height / 2 + 42
+        );
+      }
       ctx.fillStyle = "#67e8f9";
       ctx.font = "500 13px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText("Press ENTER or click Next Sector", b.left + b.width / 2, b.top + b.height / 2 + 48);
+      ctx.fillText("Press ENTER or click Next Sector", b.left + b.width / 2, b.top + b.height / 2 + 70);
       ctx.restore();
     }
   }
