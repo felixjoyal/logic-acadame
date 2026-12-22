@@ -328,11 +328,30 @@
     }
   }
 
+  function isWithinBounds(r, c) {
+    return r >= 0 && r < state.terrain.length && c >= 0 && c < state.terrain[0].length;
+  }
+
+  function isBlockedTile(r, c) {
+    return !isWithinBounds(r, c) || state.terrain[r][c] === TILE.WALL;
+  }
+
+  function canPushBlock(br, bc) {
+    return !isBlockedTile(br, bc) && !state.blocks[br][bc];
+  }
+
+  function triggerBump(dr, dc) {
+    const p = state.player;
+    p.animState = "blocked";
+    p.stateTimer = 0.14;
+    // Slight visual nudge toward the blocked tile; renderPlayer lerps back to tileCenter
+    p.x += dc * 8;
+    p.y += dr * 8;
+  }
+
   function tryMove(dr, dc) {
     if (state.won) return;
     const p = state.player;
-    const rows = state.terrain.length;
-    const cols = state.terrain[0].length;
 
     if (dr < 0) p.dir = "up";
     else if (dr > 0) p.dir = "down";
@@ -341,15 +360,21 @@
 
     const nr = p.row + dr;
     const nc = p.col + dc;
-    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) return;
-    if (state.terrain[nr][nc] === TILE.WALL) return;
+
+    // Prevent moving outside game boundaries or through wall tiles
+    if (isBlockedTile(nr, nc)) {
+      triggerBump(dr, dc);
+      return;
+    }
 
     // Check for movable block push
     if (state.blocks[nr][nc]) {
       const br = nr + dr;
       const bc = nc + dc;
-      if (br < 0 || br >= rows || bc < 0 || bc >= cols) return;
-      if (state.terrain[br][bc] === TILE.WALL || state.blocks[br][bc]) return;
+      if (!canPushBlock(br, bc)) {
+        triggerBump(dr, dc);
+        return;
+      }
 
       state.blocks[nr][nc] = false;
       state.blocks[br][bc] = true;
@@ -954,6 +979,8 @@
     ctx.strokeStyle =
       p.animState === "win"
         ? "rgba(52, 211, 153, 0.9)"
+        : p.animState === "blocked"
+        ? "rgba(248, 113, 113, 0.95)"
         : p.animState === "push"
         ? "rgba(250, 204, 21, 0.9)"
         : "rgba(34, 211, 238, 0.65)";
