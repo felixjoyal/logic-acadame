@@ -146,6 +146,16 @@
     won: false,
     hoverCell: null, // { r, c }
     focusCell: { r: 0, c: 0 },
+    player: {
+      row: 0,
+      col: 0,
+      x: 0,
+      y: 0,
+      dir: "right", // "up" | "down" | "left" | "right"
+      animState: "idle", // "idle" | "move" | "act" | "win"
+      stateTimer: 0,
+      bobPhase: 0,
+    },
     hintCell: null, // { r, c }
     hintTimer: 0,
     hoverBtn: null,
@@ -224,6 +234,41 @@
     state.hintTimer = 0;
     state.focusCell = { r: 0, c: 0 };
     computeBoardRect();
+    syncPlayerToGrid(0, 0, true);
+    state.player.animState = "idle";
+    state.player.dir = "right";
+  }
+
+  function tileCenter(r, c) {
+    const { x, y, tileSize, gap } = bounds.grid;
+    return {
+      x: x + c * (tileSize + gap) + tileSize / 2,
+      y: y + r * (tileSize + gap) + tileSize / 2,
+    };
+  }
+
+  function syncPlayerToGrid(r, c, snap = false) {
+    const p = state.player;
+    const dr = r - p.row;
+    const dc = c - p.col;
+    if (Math.abs(dr) > Math.abs(dc)) {
+      if (dr < 0) p.dir = "up";
+      else if (dr > 0) p.dir = "down";
+    } else if (dc !== 0) {
+      if (dc < 0) p.dir = "left";
+      else if (dc > 0) p.dir = "right";
+    }
+    p.row = r;
+    p.col = c;
+    state.focusCell = { r, c };
+    const target = tileCenter(r, c);
+    if (snap) {
+      p.x = target.x;
+      p.y = target.y;
+    } else if (!state.won) {
+      p.animState = "move";
+      p.stateTimer = 0.22;
+    }
   }
 
   function computeBoardRect() {
@@ -293,7 +338,9 @@
     state.moves += 1;
     state.hintCell = null;
     state.hintTimer = 0;
-    state.focusCell = { r, c };
+    syncPlayerToGrid(r, c, false);
+    state.player.animState = "act";
+    state.player.stateTimer = 0.28;
 
     // Ripple pulse on affected nodes
     const dirs = [
@@ -318,6 +365,8 @@
 
     if (isSolved()) {
       state.won = true;
+      state.player.animState = "win";
+      state.player.stateTimer = 999;
       const bonus = Math.max(100, 500 - Math.max(0, state.moves - lvl.par) * 45);
       state.score += bonus;
       if (state.score > state.bestScore) {
@@ -425,16 +474,16 @@
   function onKeyDown(e) {
     const lvl = LEVELS[state.levelIndex];
     if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
-      state.focusCell.r = (state.focusCell.r - 1 + lvl.size) % lvl.size;
+      syncPlayerToGrid((state.player.row - 1 + lvl.size) % lvl.size, state.player.col);
       e.preventDefault();
     } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
-      state.focusCell.r = (state.focusCell.r + 1) % lvl.size;
+      syncPlayerToGrid((state.player.row + 1) % lvl.size, state.player.col);
       e.preventDefault();
     } else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
-      state.focusCell.c = (state.focusCell.c - 1 + lvl.size) % lvl.size;
+      syncPlayerToGrid(state.player.row, (state.player.col - 1 + lvl.size) % lvl.size);
       e.preventDefault();
     } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
-      state.focusCell.c = (state.focusCell.c + 1) % lvl.size;
+      syncPlayerToGrid(state.player.row, (state.player.col + 1) % lvl.size);
       e.preventDefault();
     } else if (e.key === "Enter" || e.key === " ") {
       if (state.won) {
@@ -893,6 +942,7 @@
     }
 
     renderGrid(dt);
+    renderPlayer(dt);
 
     // Win overlay inside the puzzle panel
     if (state.won) {
@@ -922,6 +972,102 @@
       ctx.fillText("Press ENTER or click Next Sector", x + size / 2, y + size / 2 + 48);
       ctx.restore();
     }
+  }
+
+  function renderPlayer(dt) {
+    const p = state.player;
+    const target = tileCenter(p.row, p.col);
+    const lerp = Math.min(1, dt * 14);
+    p.x += (target.x - p.x) * lerp;
+    p.y += (target.y - p.y) * lerp;
+    p.bobPhase += dt * (p.animState === "win" ? 9 : 4.2);
+
+    if (p.animState !== "idle" && p.animState !== "win") {
+      p.stateTimer -= dt;
+      if (p.stateTimer <= 0) {
+        p.animState = "idle";
+      }
+    }
+
+    const { tileSize } = bounds.grid;
+    const r = Math.max(12, tileSize * 0.22);
+    const bob =
+      p.animState === "win"
+        ? -Math.abs(Math.sin(p.bobPhase)) * 7
+        : Math.sin(p.bobPhase) * 2.5;
+    const scaleBoost = p.animState === "act" ? 1.18 : p.animState === "move" ? 1.07 : 1;
+
+    // Direction vector for visor & thruster
+    const dirMap = {
+      up: { dx: 0, dy: -1 },
+      down: { dx: 0, dy: 1 },
+      left: { dx: -1, dy: 0 },
+      right: { dx: 1, dy: 0 },
+    };
+    const { dx, dy } = dirMap[p.dir] || dirMap.right;
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Grounded hover shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.95, r * 0.72, r * 0.24, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(0, bob);
+    ctx.scale(scaleBoost, scaleBoost);
+
+    // Outer thruster halo
+    ctx.strokeStyle =
+      p.animState === "win"
+        ? "rgba(52, 211, 153, 0.85)"
+        : p.animState === "act"
+        ? "rgba(250, 204, 21, 0.9)"
+        : "rgba(34, 211, 238, 0.6)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Main drone chassis (rounded diamond/hex silhouette)
+    const bodyGrad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r * 1.05);
+    bodyGrad.addColorStop(0, "#f8fafc");
+    bodyGrad.addColorStop(0.55, "#38bdf8");
+    bodyGrad.addColorStop(1, "#4c1d95");
+    ctx.fillStyle = bodyGrad;
+    ctx.shadowColor = "rgba(34, 211, 238, 0.75)";
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Side antennae / fins
+    ctx.strokeStyle = "#e0f2fe";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.85, -r * 0.25);
+    ctx.lineTo(-r * 1.28, -r * 0.6);
+    ctx.moveTo(r * 0.85, -r * 0.25);
+    ctx.lineTo(r * 1.28, -r * 0.6);
+    ctx.stroke();
+
+    // Dark visor plate oriented toward movement direction
+    const vx = dx * r * 0.28;
+    const vy = dy * r * 0.28;
+    ctx.fillStyle = "#0b1224";
+    ctx.beginPath();
+    ctx.ellipse(vx, vy, r * 0.56, r * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing eye core inside visor
+    ctx.fillStyle = p.animState === "win" ? "#34d399" : "#22d3ee";
+    ctx.beginPath();
+    ctx.arc(vx + dx * r * 0.16, vy + dy * r * 0.16, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
   }
 
   function drawParticles(dt) {
