@@ -929,25 +929,70 @@
     ctx.lineWidth = isHover ? 1.8 : 1;
     ctx.stroke();
 
-    // Target socket location
+    // Target socket location (empty vs. occupied visual indicators)
     if (t === TILE.TARGET) {
       const mx = cx + tileSize / 2;
       const my = cy + tileSize / 2;
-      const tr = tileSize * 0.28;
-      ctx.fillStyle = CONFIG.colors.targetGlow;
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * 4 + r + c);
+      const tr = tileSize * (hasBlock ? 0.34 : 0.27 + pulse * 0.03);
+
+      // Outer radial glow
+      const tg = ctx.createRadialGradient(mx, my, 2, mx, my, tileSize * 0.55);
+      if (hasBlock) {
+        tg.addColorStop(0, "rgba(52, 211, 153, 0.45)");
+        tg.addColorStop(1, "rgba(52, 211, 153, 0)");
+      } else {
+        tg.addColorStop(0, `rgba(34, 211, 238, ${0.22 + pulse * 0.16})`);
+        tg.addColorStop(1, "rgba(34, 211, 238, 0)");
+      }
+      ctx.fillStyle = tg;
       ctx.beginPath();
-      ctx.arc(mx, my, tr * 1.1, 0, Math.PI * 2);
+      ctx.arc(mx, my, tileSize * 0.55, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = CONFIG.colors.targetRing;
-      ctx.lineWidth = 2.2;
+      // Corner bracket indicators
+      const bInset = 6;
+      const bLen = tileSize * 0.16;
+      ctx.strokeStyle = hasBlock
+        ? "rgba(52, 211, 153, 0.95)"
+        : `rgba(34, 211, 238, ${0.45 + pulse * 0.4})`;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(mx, my - tr);
-      ctx.lineTo(mx + tr, my);
-      ctx.lineTo(mx, my + tr);
-      ctx.lineTo(mx - tr, my);
-      ctx.closePath();
+      // Top-left
+      ctx.moveTo(cx + bInset, cy + bInset + bLen);
+      ctx.lineTo(cx + bInset, cy + bInset);
+      ctx.lineTo(cx + bInset + bLen, cy + bInset);
+      // Top-right
+      ctx.moveTo(cx + tileSize - bInset - bLen, cy + bInset);
+      ctx.lineTo(cx + tileSize - bInset, cy + bInset);
+      ctx.lineTo(cx + tileSize - bInset, cy + bInset + bLen);
+      // Bottom-right
+      ctx.moveTo(cx + tileSize - bInset, cy + tileSize - bInset - bLen);
+      ctx.lineTo(cx + tileSize - bInset, cy + tileSize - bInset);
+      ctx.lineTo(cx + tileSize - bInset - bLen, cy + tileSize - bInset);
+      // Bottom-left
+      ctx.moveTo(cx + bInset + bLen, cy + tileSize - bInset);
+      ctx.lineTo(cx + bInset, cy + tileSize - bInset);
+      ctx.lineTo(cx + bInset, cy + tileSize - bInset - bLen);
       ctx.stroke();
+
+      // Empty target inner pulsing diamond
+      if (!hasBlock) {
+        ctx.strokeStyle = `rgba(103, 232, 249, ${0.6 + pulse * 0.35})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(mx, my - tr);
+        ctx.lineTo(mx + tr, my);
+        ctx.lineTo(mx, my + tr);
+        ctx.lineTo(mx - tr, my);
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(34, 211, 238, ${0.35 + pulse * 0.35})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Movable energy block
