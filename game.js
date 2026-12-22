@@ -161,6 +161,7 @@
     blocks: [], // dynamic layer: boolean per cell (block present)
     targets: [], // list of { r, c }
     moves: 0,
+    elapsedTime: 0,
     score: 0,
     bestScore: 0,
     won: false,
@@ -279,6 +280,7 @@
     }
 
     state.moves = 0;
+    state.elapsedTime = 0;
     state.won = false;
     state.history = [];
     computeBoardRect();
@@ -508,6 +510,13 @@
       spawnBurst(bx, by, "#34d399", 28);
       spawnBurst(bx, by, "#22d3ee", 24);
     }
+  }
+
+  function formatTime(sec) {
+    const total = Math.max(0, Math.floor(sec));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
   function resize() {
@@ -817,8 +826,8 @@
 
     const stats = [
       { label: "LEVEL", value: `${state.levelIndex + 1} / ${LEVELS.length}`, color: "#67e8f9" },
-      { label: "MOVES", value: `${state.moves}`, color: "#f8fafc" },
-      { label: "PAR", value: `${lvl.par}`, color: "#c084fc" },
+      { label: "TIME", value: formatTime(state.elapsedTime), color: "#f8fafc" },
+      { label: "MOVES", value: `${state.moves}`, color: "#c084fc" },
       { label: "SCORE", value: `${state.score}`, color: "#34d399" },
     ];
 
@@ -1252,7 +1261,7 @@
       ctx.fillStyle = "#e2e8f0";
       ctx.font = "600 16px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(
-        `Completed in ${state.moves} moves  •  Par ${lvl.par}`,
+        `Completed in ${state.moves} moves  •  Time ${formatTime(state.elapsedTime)}  •  Par ${lvl.par}`,
         b.left + b.width / 2,
         b.top + b.height / 2 + 18
       );
@@ -1290,6 +1299,7 @@
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     state.time += dt;
+    if (!state.won) state.elapsedTime += dt;
     updateHeldMovement(dt);
 
     ctx.save();
