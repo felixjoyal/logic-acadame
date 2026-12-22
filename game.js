@@ -181,7 +181,10 @@
     hoverBtn: null,
     buttons: [],
     particles: [],
+    ripples: [],
     bgDots: [],
+    transitionAlpha: 1,
+    winOverlayAlpha: 0,
     time: 0,
     scale: 1,
     offsetX: 0,
@@ -284,6 +287,9 @@
     state.elapsedTime = 0;
     state.lastBreakdown = null;
     state.won = false;
+    state.winOverlayAlpha = 0;
+    state.transitionAlpha = 1;
+    state.ripples = [];
     state.history = [];
     computeBoardRect();
     state.player.row = startR;
@@ -429,7 +435,17 @@
     state.blocks[toR][toC] = true;
     const pos = tileCenter(toR, toC);
     const onTarget = state.terrain[toR][toC] === TILE.TARGET;
-    spawnBurst(pos.x, pos.y, onTarget ? "#34d399" : "#f59e0b", onTarget ? 16 : 8);
+    const color = onTarget ? "#34d399" : "#f59e0b";
+    spawnBurst(pos.x, pos.y, color, onTarget ? 16 : 8);
+    state.ripples.push({
+      x: pos.x,
+      y: pos.y,
+      r: bounds.grid.tileSize * 0.2,
+      maxR: bounds.grid.tileSize * 0.72,
+      life: 0.38,
+      maxLife: 0.38,
+      color,
+    });
   }
 
   function undoMove() {
@@ -1253,11 +1269,14 @@
 
     renderBoundaries();
     renderGrid();
+    renderRipples(dt);
     renderPlayer(dt);
 
     if (state.won) {
+      state.winOverlayAlpha = Math.min(1, state.winOverlayAlpha + dt * 4);
       const b = bounds.board;
       ctx.save();
+      ctx.globalAlpha = state.winOverlayAlpha;
       roundRect(b.left, b.top, b.width, b.height, CONFIG.tiles.cornerRadius + 4);
       ctx.fillStyle = "rgba(7, 13, 26, 0.78)";
       ctx.fill();
@@ -1293,6 +1312,27 @@
       ctx.fillText("Press ENTER or click Next Sector", b.left + b.width / 2, b.top + b.height / 2 + 70);
       ctx.restore();
     }
+  }
+
+  function renderRipples(dt) {
+    ctx.save();
+    for (let i = state.ripples.length - 1; i >= 0; i--) {
+      const rp = state.ripples[i];
+      rp.life -= dt;
+      if (rp.life <= 0) {
+        state.ripples.splice(i, 1);
+        continue;
+      }
+      const t = 1 - rp.life / rp.maxLife;
+      const radius = rp.r + (rp.maxR - rp.r) * t;
+      ctx.globalAlpha = (1 - t) * 0.75;
+      ctx.strokeStyle = rp.color;
+      ctx.lineWidth = 2.5 * (1 - t);
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawParticles(dt) {
@@ -1339,6 +1379,13 @@
     drawPlayerArea();
     drawPuzzleEnvironment(dt);
     drawParticles(dt);
+
+    // Smooth fade-in transition between levels
+    if (state.transitionAlpha > 0.01) {
+      state.transitionAlpha = Math.max(0, state.transitionAlpha - dt * 3.5);
+      ctx.fillStyle = `rgba(7, 11, 20, ${state.transitionAlpha})`;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
 
     ctx.restore();
     requestAnimationFrame(frame);
