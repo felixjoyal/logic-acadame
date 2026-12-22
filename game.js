@@ -155,6 +155,27 @@
     scale: 1,
     offsetX: 0,
     offsetY: 0,
+    input: {
+      heldKeys: [], // stack of active direction keys (most recent wins)
+      repeatTimer: 0,
+      initialDelay: 0.22,
+      repeatInterval: 0.12,
+    },
+  };
+
+  const KEY_DIRS = {
+    ArrowUp: [-1, 0],
+    w: [-1, 0],
+    W: [-1, 0],
+    ArrowDown: [1, 0],
+    s: [1, 0],
+    S: [1, 0],
+    ArrowLeft: [0, -1],
+    a: [0, -1],
+    A: [0, -1],
+    ArrowRight: [0, 1],
+    d: [0, 1],
+    D: [0, 1],
   };
 
   try {
@@ -447,23 +468,46 @@
   }
 
   function onKeyDown(e) {
-    if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
-      tryMove(-1, 0);
+    const dir = KEY_DIRS[e.key];
+    if (dir) {
       e.preventDefault();
-    } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
-      tryMove(1, 0);
-      e.preventDefault();
-    } else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
-      tryMove(0, -1);
-      e.preventDefault();
-    } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
-      tryMove(0, 1);
-      e.preventDefault();
-    } else if (e.key === "Enter" || e.key === " ") {
+      if (!e.repeat) {
+        const keys = state.input.heldKeys;
+        const idx = keys.indexOf(e.key);
+        if (idx !== -1) keys.splice(idx, 1);
+        keys.push(e.key);
+        tryMove(dir[0], dir[1]);
+        state.input.repeatTimer = state.input.initialDelay;
+      }
+      return;
+    }
+
+    if (e.key === "Enter" || e.key === " ") {
       if (state.won) loadLevel(state.levelIndex + 1);
       e.preventDefault();
     } else if (e.key === "r" || e.key === "R") {
       loadLevel(state.levelIndex);
+    }
+  }
+
+  function onKeyUp(e) {
+    const keys = state.input.heldKeys;
+    const idx = keys.indexOf(e.key);
+    if (idx !== -1) keys.splice(idx, 1);
+  }
+
+  function onWindowBlur() {
+    state.input.heldKeys.length = 0;
+  }
+
+  function updateHeldMovement(dt) {
+    if (state.won || state.input.heldKeys.length === 0) return;
+    state.input.repeatTimer -= dt;
+    if (state.input.repeatTimer <= 0) {
+      const key = state.input.heldKeys[state.input.heldKeys.length - 1];
+      const dir = KEY_DIRS[key];
+      if (dir) tryMove(dir[0], dir[1]);
+      state.input.repeatTimer = state.input.repeatInterval;
     }
   }
 
@@ -1038,6 +1082,7 @@
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     state.time += dt;
+    updateHeldMovement(dt);
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1062,6 +1107,8 @@
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerdown", onPointerDown);
   window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", onWindowBlur);
 
   resize();
   loadLevel(0);
