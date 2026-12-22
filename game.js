@@ -382,6 +382,25 @@
     return true;
   }
 
+  // Strategic dead-end detector: block wedged in a non-target wall corner
+  function isBlockDeadlocked(r, c) {
+    if (!hasBlockAt(r, c) || state.terrain[r][c] === TILE.TARGET) return false;
+    const up = isWallAt(r - 1, c);
+    const down = isWallAt(r + 1, c);
+    const left = isWallAt(r, c - 1);
+    const right = isWallAt(r, c + 1);
+    return (up && left) || (up && right) || (down && left) || (down && right);
+  }
+
+  function hasAnyDeadlock() {
+    for (let r = 0; r < state.blocks.length; r++) {
+      for (let c = 0; c < state.blocks[r].length; c++) {
+        if (isBlockDeadlocked(r, c)) return true;
+      }
+    }
+    return false;
+  }
+
   function triggerBump(dr, dc) {
     const p = state.player;
     p.animState = "blocked";
@@ -1036,19 +1055,30 @@
     // Movable energy block
     if (hasBlock) {
       const onTarget = t === TILE.TARGET;
+      const deadlocked = isBlockDeadlocked(r, c);
       const inset = tileSize * 0.1;
       const bw = tileSize - inset * 2;
       roundRect(cx + inset, cy + inset, bw, bw, 10);
       const bg = ctx.createLinearGradient(cx, cy + inset, cx, cy + inset + bw);
-      bg.addColorStop(0, onTarget ? CONFIG.colors.blockOnTop : CONFIG.colors.blockOffTop);
-      bg.addColorStop(1, onTarget ? CONFIG.colors.blockOnBottom : CONFIG.colors.blockOffBottom);
+      bg.addColorStop(
+        0,
+        onTarget ? CONFIG.colors.blockOnTop : deadlocked ? "#ef4444" : CONFIG.colors.blockOffTop
+      );
+      bg.addColorStop(
+        1,
+        onTarget ? CONFIG.colors.blockOnBottom : deadlocked ? "#991b1b" : CONFIG.colors.blockOffBottom
+      );
       ctx.fillStyle = bg;
-      ctx.shadowColor = onTarget ? "rgba(52, 211, 153, 0.55)" : "rgba(245, 158, 11, 0.4)";
-      ctx.shadowBlur = onTarget ? 14 : 8;
+      ctx.shadowColor = onTarget
+        ? "rgba(52, 211, 153, 0.55)"
+        : deadlocked
+        ? "rgba(239, 68, 68, 0.65)"
+        : "rgba(245, 158, 11, 0.4)";
+      ctx.shadowBlur = onTarget || deadlocked ? 14 : 8;
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = onTarget ? "#d1fae5" : "#fef3c7";
+      ctx.strokeStyle = onTarget ? "#d1fae5" : deadlocked ? "#fecaca" : "#fef3c7";
       ctx.lineWidth = 1.8;
       ctx.stroke();
 
@@ -1186,10 +1216,17 @@
 
     const locked = countLockedTargets();
     const total = state.targets.length;
+    const deadlocked = !state.won && hasAnyDeadlock();
     ctx.textAlign = "right";
-    ctx.fillStyle = locked === total ? "#34d399" : "#cbd5e1";
+    ctx.fillStyle = deadlocked ? "#f87171" : locked === total ? "#34d399" : "#cbd5e1";
     ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(`TARGETS LOCKED: ${locked} / ${total}`, p.x + p.w - 28, p.y + 34);
+    ctx.fillText(
+      deadlocked
+        ? "DEADLOCK DETECTED  •  Z: UNDO  /  R: RESET"
+        : `TARGETS LOCKED: ${locked} / ${total}`,
+      p.x + p.w - 28,
+      p.y + 34
+    );
     ctx.restore();
 
     renderBoundaries();
