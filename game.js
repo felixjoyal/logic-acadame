@@ -183,6 +183,7 @@
     particles: [],
     ripples: [],
     bgDots: [],
+    soundEnabled: true,
     transitionAlpha: 1,
     winOverlayAlpha: 0,
     time: 0,
@@ -215,8 +216,70 @@
   try {
     const saved = localStorage.getItem("logic_master_best");
     if (saved) state.bestScore = parseInt(saved, 10) || 0;
+    const savedSound = localStorage.getItem("logic_master_sound");
+    if (savedSound !== null) state.soundEnabled = savedSound === "1";
   } catch {
     // ignore storage errors
+  }
+
+  // Lightweight Web Audio API sound effects engine (zero external assets)
+  let audioCtx = null;
+  function getAudioCtx() {
+    if (!state.soundEnabled) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, duration, type = "sine", volume = 0.08, endFreq = null) {
+    const ac = getAudioCtx();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  const SFX = {
+    move: () => playTone(320, 0.06, "sine", 0.05, 420),
+    push: () => playTone(165, 0.11, "triangle", 0.09, 105),
+    target: () => {
+      playTone(523.25, 0.12, "sine", 0.08, 659.25);
+      setTimeout(() => playTone(783.99, 0.18, "sine", 0.07), 70);
+    },
+    bump: () => playTone(110, 0.09, "sawtooth", 0.04, 75),
+    click: () => playTone(600, 0.045, "triangle", 0.04, 480),
+    win: () => {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, i) => {
+        setTimeout(() => playTone(n, 0.28, "triangle", 0.09), i * 85);
+      });
+    },
+  };
+
+  function toggleSound() {
+    state.soundEnabled = !state.soundEnabled;
+    try {
+      localStorage.setItem("logic_master_sound", state.soundEnabled ? "1" : "0");
+    } catch {
+      // ignore
+    }
+    if (state.soundEnabled) SFX.click();
   }
 
   for (let i = 0; i < 42; i++) {
@@ -428,6 +491,7 @@
     // Slight visual nudge toward the blocked tile; renderPlayer lerps back to tileCenter
     p.x += dc * 8;
     p.y += dr * 8;
+    SFX.bump();
   }
 
   function pushBlock(fromR, fromC, toR, toC) {
@@ -437,6 +501,8 @@
     const onTarget = state.terrain[toR][toC] === TILE.TARGET;
     const color = onTarget ? "#34d399" : "#f59e0b";
     spawnBurst(pos.x, pos.y, color, onTarget ? 16 : 8);
+    if (onTarget) SFX.target();
+    else SFX.push();
     state.ripples.push({
       x: pos.x,
       y: pos.y,
@@ -504,6 +570,7 @@
     } else {
       p.animState = "move";
       p.stateTimer = 0.18;
+      SFX.move();
     }
 
     state.history.push({
@@ -522,6 +589,7 @@
       state.won = true;
       p.animState = "win";
       p.stateTimer = 999;
+      SFX.win();
       const lvl = LEVELS[state.levelIndex];
       const breakdown = calculateLevelScore(state.moves, lvl.par);
       state.lastBreakdown = breakdown;
@@ -608,6 +676,7 @@
     const { x, y } = toLogical(e.clientX, e.clientY);
     const btn = hitTestButton(x, y);
     if (btn) {
+      if (btn.id !== "sound") SFX.click();
       btn.onClick();
       return;
     }
@@ -648,6 +717,8 @@
     } else if (e.key === "z" || e.key === "Z" || e.key === "Backspace") {
       undoMove();
       e.preventDefault();
+    } else if (e.key === "m" || e.key === "M") {
+      toggleSound();
     }
   }
 
@@ -937,6 +1008,16 @@
     const btnX = p.x + 24;
     const btnBaseY = p.y + p.h - 118;
     const buttons = [
+      {
+        id: "sound",
+        x: VIEW_W - 156,
+        y: 34,
+        w: 110,
+        h: 36,
+        label: state.soundEnabled ? "SFX: ON" : "SFX: OFF",
+        primary: false,
+        onClick: toggleSound,
+      },
       {
         id: "undo",
         x: btnX,
