@@ -800,41 +800,51 @@
     });
 
     const bestY = startY + 2 * (cardH + 12) + 8;
-    roundRect(p.x + 24, bestY, p.w - 48, 44, 10);
+    roundRect(p.x + 24, bestY, p.w - 48, 40, 10);
     ctx.fillStyle = "rgba(52, 211, 153, 0.08)";
     ctx.fill();
     ctx.strokeStyle = "rgba(52, 211, 153, 0.28)";
     ctx.stroke();
     ctx.fillStyle = "#94a3b8";
     ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("BEST SCORE", p.x + 38, bestY + 23);
+    ctx.fillText("BEST SCORE", p.x + 38, bestY + 21);
     ctx.textAlign = "right";
     ctx.fillStyle = "#34d399";
     ctx.font = "800 15px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(`${state.bestScore}`, p.x + p.w - 38, bestY + 23);
+    ctx.fillText(`${state.bestScore}`, p.x + p.w - 38, bestY + 21);
 
-    // Compact legend
-    const legY = bestY + 68;
+    // Real-time Puzzle Completion Status & Game Progress Bar
+    const progY = bestY + 54;
+    const locked = countLockedTargets();
+    const total = Math.max(1, state.targets.length);
+    const pct = Math.round((locked / total) * 100);
+
     ctx.textAlign = "left";
-    ctx.fillStyle = "#67e8f9";
+    ctx.fillStyle = "#94a3b8";
     ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("MAP LEGEND", p.x + 24, legY);
+    ctx.fillText("STATUS:", p.x + 24, progY);
+    ctx.fillStyle = state.won ? "#34d399" : "#67e8f9";
+    ctx.fillText(state.won ? "SOLVED" : "IN PROGRESS", p.x + 76, progY);
 
-    const legend = [
-      { color: CONFIG.colors.wallTop, label: "Wall" },
-      { color: CONFIG.colors.blockOffTop, label: "Movable Block" },
-      { color: CONFIG.colors.targetRing, label: "Target Location" },
-      { color: CONFIG.colors.blockOnTop, label: "Locked on Target" },
-    ];
-    legend.forEach((item, i) => {
-      const ly = legY + 22 + i * 22;
-      roundRect(p.x + 24, ly - 6, 12, 12, 3);
-      ctx.fillStyle = item.color;
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(`${locked}/${total} (${pct}%)`, p.x + p.w - 24, progY);
+
+    const barW = p.w - 48;
+    roundRect(p.x + 24, progY + 10, barW, 10, 5);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    ctx.fill();
+    if (pct > 0) {
+      roundRect(p.x + 24, progY + 10, Math.max(10, (barW * pct) / 100), 10, 5);
+      ctx.fillStyle = state.won ? "#34d399" : "#22d3ee";
       ctx.fill();
-      ctx.fillStyle = "#cbd5e1";
-      ctx.font = "500 12px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(item.label, p.x + 44, ly + 4);
-    });
+    }
+
+    // Reset & Controls Info
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "500 11px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Reset: Press R  •  Undo: Press Z", p.x + 24, progY + 38);
 
     ctx.restore();
 
