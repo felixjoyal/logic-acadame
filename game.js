@@ -161,10 +161,13 @@
     blocks: [], // dynamic layer: boolean per cell (block present)
     targets: [], // list of { r, c }
     moves: 0,
+    totalMoves: 0,
+    completedLevels: 0,
     elapsedTime: 0,
     score: 0,
     bestScore: 0,
     lastBreakdown: null,
+    screen: "playing", // "playing" | "victory" | "gameover"
     won: false,
     paused: false,
     history: [], // stack of { playerRow, playerCol, playerDir, pushedFrom, pushedTo }
@@ -295,6 +298,14 @@
     });
   }
 
+  function restartGame() {
+    state.score = 0;
+    state.totalMoves = 0;
+    state.completedLevels = 0;
+    state.screen = "playing";
+    loadLevel(0);
+  }
+
   function loadLevel(index) {
     state.levelIndex = (index + LEVELS.length) % LEVELS.length;
     const lvl = LEVELS[state.levelIndex];
@@ -352,6 +363,7 @@
     state.lastBreakdown = null;
     state.won = false;
     state.paused = false;
+    state.screen = "playing";
     state.winOverlayAlpha = 0;
     state.transitionAlpha = 1;
     state.ripples = [];
@@ -592,9 +604,11 @@
     p.row = nr;
     p.col = nc;
     state.moves += 1;
+    state.totalMoves += 1;
 
     if (isSolved()) {
       state.won = true;
+      state.completedLevels = Math.max(state.completedLevels, state.levelIndex + 1);
       p.animState = "win";
       p.stateTimer = 999;
       SFX.win();
@@ -610,10 +624,23 @@
           // ignore
         }
       }
+      if (state.levelIndex === LEVELS.length - 1) {
+        state.screen = "victory";
+      }
       const bx = bounds.grid.x + bounds.grid.width / 2;
       const by = bounds.grid.y + bounds.grid.height / 2;
       spawnBurst(bx, by, "#34d399", 28);
       spawnBurst(bx, by, "#22d3ee", 24);
+      return;
+    }
+
+    // Trigger game-over screen if move budget is exceeded (generous limit: par * 4 + 20)
+    const lvl = LEVELS[state.levelIndex];
+    const moveLimit = lvl.par * 4 + 20;
+    if (state.moves >= moveLimit) {
+      state.screen = "gameover";
+      state.input.heldKeys.length = 0;
+      SFX.bump();
     }
   }
 
@@ -718,7 +745,11 @@
     }
 
     if (e.key === "Enter" || e.key === " ") {
-      if (state.won) loadLevel(state.levelIndex + 1);
+      if (state.screen === "victory" || state.screen === "gameover") {
+        restartGame();
+      } else if (state.won) {
+        loadLevel(state.levelIndex + 1);
+      }
       e.preventDefault();
     } else if (e.key === "r" || e.key === "R") {
       loadLevel(state.levelIndex);
@@ -1064,9 +1095,17 @@
         y: btnBaseY + 52,
         w: btnW,
         h: 46,
-        label: state.won ? "NEXT SECTOR  →" : "SKIP SECTOR  →",
+        label:
+          state.screen === "victory" || state.screen === "gameover"
+            ? "RESTART GAME"
+            : state.won
+            ? "NEXT SECTOR  →"
+            : "SKIP SECTOR  →",
         primary: true,
-        onClick: () => loadLevel(state.levelIndex + 1),
+        onClick: () =>
+          state.screen === "victory" || state.screen === "gameover"
+            ? restartGame()
+            : loadLevel(state.levelIndex + 1),
       },
     ];
     state.buttons = buttons;
@@ -1395,7 +1434,47 @@
       ctx.restore();
     }
 
-    if (state.won) {
+    if (state.screen === "victory" || state.screen === "gameover") {
+      state.winOverlayAlpha = Math.min(1, state.winOverlayAlpha + dt * 4);
+      const isVictory = state.screen === "victory";
+      const b = bounds.board;
+      ctx.save();
+      ctx.globalAlpha = state.winOverlayAlpha;
+      roundRect(b.left, b.top, b.width, b.height, CONFIG.tiles.cornerRadius + 4);
+      ctx.fillStyle = "rgba(7, 13, 26, 0.9)";
+      ctx.fill();
+      ctx.strokeStyle = isVictory ? "rgba(52, 211, 153, 0.7)" : "rgba(248, 113, 113, 0.7)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const cx = b.left + b.width / 2;
+      const cy = b.top + b.height / 2;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.shadowColor = isVictory ? "rgba(52, 211, 153, 0.7)" : "rgba(248, 113, 113, 0.7)";
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = isVictory ? "#34d399" : "#f87171";
+      ctx.font = "800 38px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(isVictory ? "VICTORY!" : "GAME OVER", cx, cy - 58);
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 16px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(
+        `Levels Completed: ${state.completedLevels} / ${LEVELS.length}`,
+        cx,
+        cy - 10
+      );
+      ctx.fillText(`Total Moves: ${state.totalMoves}`, cx, cy + 18);
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "700 18px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(`Final Score: ${state.score}`, cx, cy + 48);
+
+      ctx.fillStyle = "#67e8f9";
+      ctx.font = "500 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("Press ENTER or click RESTART GAME", cx, cy + 84);
+      ctx.restore();
+    } else if (state.won) {
       state.winOverlayAlpha = Math.min(1, state.winOverlayAlpha + dt * 4);
       const b = bounds.board;
       ctx.save();
