@@ -334,12 +334,24 @@
     return r >= 0 && r < state.terrain.length && c >= 0 && c < state.terrain[0].length;
   }
 
-  function isBlockedTile(r, c) {
+  function isWallAt(r, c) {
     return !isWithinBounds(r, c) || state.terrain[r][c] === TILE.WALL;
   }
 
+  function hasBlockAt(r, c) {
+    return isWithinBounds(r, c) && state.blocks[r][c];
+  }
+
+  function isBlockedTile(r, c) {
+    return isWallAt(r, c);
+  }
+
+  // Sprite-to-sprite & sprite-to-wall collision check for pushed blocks
   function canPushBlock(br, bc) {
-    return !isBlockedTile(br, bc) && !state.blocks[br][bc];
+    if (!isWithinBounds(br, bc)) return false;
+    if (isWallAt(br, bc)) return false; // block-to-wall collision
+    if (hasBlockAt(br, bc)) return false; // block-to-block sprite collision
+    return true;
   }
 
   function triggerBump(dr, dc) {
