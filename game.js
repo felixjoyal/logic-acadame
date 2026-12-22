@@ -136,6 +136,7 @@
     score: 0,
     bestScore: 0,
     won: false,
+    history: [], // stack of { playerRow, playerCol, playerDir, pushedFrom, pushedTo }
     hoverCell: null,
     player: {
       row: 0,
@@ -251,6 +252,7 @@
 
     state.moves = 0;
     state.won = false;
+    state.history = [];
     computeBoardRect();
     state.player.row = startR;
     state.player.col = startC;
@@ -349,6 +351,29 @@
     p.y += dr * 8;
   }
 
+  function pushBlock(fromR, fromC, toR, toC) {
+    state.blocks[fromR][fromC] = false;
+    state.blocks[toR][toC] = true;
+    const pos = tileCenter(toR, toC);
+    const onTarget = state.terrain[toR][toC] === TILE.TARGET;
+    spawnBurst(pos.x, pos.y, onTarget ? "#34d399" : "#f59e0b", onTarget ? 16 : 8);
+  }
+
+  function undoMove() {
+    if (state.won || state.history.length === 0) return;
+    const prev = state.history.pop();
+    if (prev.pushedFrom && prev.pushedTo) {
+      state.blocks[prev.pushedTo.r][prev.pushedTo.c] = false;
+      state.blocks[prev.pushedFrom.r][prev.pushedFrom.c] = true;
+    }
+    state.player.row = prev.playerRow;
+    state.player.col = prev.playerCol;
+    state.player.dir = prev.playerDir;
+    state.player.animState = "move";
+    state.player.stateTimer = 0.16;
+    state.moves = Math.max(0, state.moves - 1);
+  }
+
   function tryMove(dr, dc) {
     if (state.won) return;
     const p = state.player;
@@ -367,7 +392,13 @@
       return;
     }
 
-    // Check for movable block push
+    const prevRow = p.row;
+    const prevCol = p.col;
+    const prevDir = p.dir;
+    let pushedFrom = null;
+    let pushedTo = null;
+
+    // Check for movable block push (horizontal or vertical)
     if (state.blocks[nr][nc]) {
       const br = nr + dr;
       const bc = nc + dc;
@@ -376,18 +407,23 @@
         return;
       }
 
-      state.blocks[nr][nc] = false;
-      state.blocks[br][bc] = true;
+      pushBlock(nr, nc, br, bc);
+      pushedFrom = { r: nr, c: nc };
+      pushedTo = { r: br, c: bc };
       p.animState = "push";
       p.stateTimer = 0.24;
-
-      const pos = tileCenter(br, bc);
-      const onTarget = state.terrain[br][bc] === TILE.TARGET;
-      spawnBurst(pos.x, pos.y, onTarget ? "#34d399" : "#f59e0b", onTarget ? 16 : 8);
     } else {
       p.animState = "move";
       p.stateTimer = 0.18;
     }
+
+    state.history.push({
+      playerRow: prevRow,
+      playerCol: prevCol,
+      playerDir: prevDir,
+      pushedFrom,
+      pushedTo,
+    });
 
     p.row = nr;
     p.col = nc;
@@ -512,6 +548,9 @@
       e.preventDefault();
     } else if (e.key === "r" || e.key === "R") {
       loadLevel(state.levelIndex);
+    } else if (e.key === "z" || e.key === "Z" || e.key === "Backspace") {
+      undoMove();
+      e.preventDefault();
     }
   }
 
@@ -792,12 +831,22 @@
     const btnBaseY = p.y + p.h - 118;
     const buttons = [
       {
-        id: "reset",
+        id: "undo",
         x: btnX,
         y: btnBaseY,
-        w: btnW,
+        w: (btnW - 10) / 2,
         h: 42,
-        label: "RESET MAP (R)",
+        label: "UNDO (Z)",
+        primary: false,
+        onClick: undoMove,
+      },
+      {
+        id: "reset",
+        x: btnX + (btnW - 10) / 2 + 10,
+        y: btnBaseY,
+        w: (btnW - 10) / 2,
+        h: 42,
+        label: "RESET (R)",
         primary: false,
         onClick: () => loadLevel(state.levelIndex),
       },
