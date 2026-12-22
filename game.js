@@ -166,6 +166,7 @@
     bestScore: 0,
     lastBreakdown: null,
     won: false,
+    paused: false,
     history: [], // stack of { playerRow, playerCol, playerDir, pushedFrom, pushedTo }
     hoverCell: null,
     player: {
@@ -350,6 +351,7 @@
     state.elapsedTime = 0;
     state.lastBreakdown = null;
     state.won = false;
+    state.paused = false;
     state.winOverlayAlpha = 0;
     state.transitionAlpha = 1;
     state.ripples = [];
@@ -529,8 +531,14 @@
     state.moves = Math.max(0, state.moves - 1);
   }
 
-  function tryMove(dr, dc) {
+  function togglePause() {
     if (state.won) return;
+    state.paused = !state.paused;
+    if (state.paused) state.input.heldKeys.length = 0;
+  }
+
+  function tryMove(dr, dc) {
+    if (state.won || state.paused) return;
     const p = state.player;
 
     if (dr < 0) p.dir = "up";
@@ -681,7 +689,7 @@
       return;
     }
     const cell = hitTestCell(x, y);
-    if (cell && !state.won) {
+    if (cell && !state.won && !state.paused) {
       const dr = cell.r - state.player.row;
       const dc = cell.c - state.player.col;
       if (Math.abs(dr) + Math.abs(dc) === 1) {
@@ -719,6 +727,8 @@
       e.preventDefault();
     } else if (e.key === "m" || e.key === "M") {
       toggleSound();
+    } else if (e.key === "p" || e.key === "P" || e.key === "Escape") {
+      togglePause();
     }
   }
 
@@ -733,7 +743,7 @@
   }
 
   function updateHeldMovement(dt) {
-    if (state.won || state.input.heldKeys.length === 0) return;
+    if (state.won || state.paused || state.input.heldKeys.length === 0) return;
     state.input.repeatTimer -= dt;
     if (state.input.repeatTimer <= 0) {
       const key = state.input.heldKeys[state.input.heldKeys.length - 1];
@@ -1010,13 +1020,23 @@
     const buttons = [
       {
         id: "sound",
-        x: VIEW_W - 156,
+        x: VIEW_W - 278,
         y: 34,
         w: 110,
         h: 36,
         label: state.soundEnabled ? "SFX: ON" : "SFX: OFF",
         primary: false,
         onClick: toggleSound,
+      },
+      {
+        id: "pause",
+        x: VIEW_W - 156,
+        y: 34,
+        w: 110,
+        h: 36,
+        label: state.paused ? "RESUME (P)" : "PAUSE (P)",
+        primary: state.paused,
+        onClick: togglePause,
       },
       {
         id: "undo",
@@ -1353,6 +1373,28 @@
     renderRipples(dt);
     renderPlayer(dt);
 
+    if (state.paused && !state.won) {
+      const b = bounds.board;
+      ctx.save();
+      roundRect(b.left, b.top, b.width, b.height, CONFIG.tiles.cornerRadius + 4);
+      ctx.fillStyle = "rgba(7, 13, 26, 0.82)";
+      ctx.fill();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#67e8f9";
+      ctx.font = "800 32px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("PAUSED", b.left + b.width / 2, b.top + b.height / 2 - 14);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "500 14px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(
+        "Press P / ESC or click Resume to continue",
+        b.left + b.width / 2,
+        b.top + b.height / 2 + 22
+      );
+      ctx.restore();
+    }
+
     if (state.won) {
       state.winOverlayAlpha = Math.min(1, state.winOverlayAlpha + dt * 4);
       const b = bounds.board;
@@ -1443,7 +1485,7 @@
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     state.time += dt;
-    if (!state.won) state.elapsedTime += dt;
+    if (!state.won && !state.paused) state.elapsedTime += dt;
     updateHeldMovement(dt);
 
     ctx.save();
