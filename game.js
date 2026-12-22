@@ -4,15 +4,60 @@
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
+  // Centralized theme, tile dimensions, and canvas boundary configuration
+  const CONFIG = {
+    view: {
+      width: 1280,
+      height: 720,
+      margin: 24,
+    },
+    colors: {
+      bgTop: "#080d1a",
+      bgMid: "#0b1224",
+      bgBottom: "#0f0d22",
+      bgGridLine: "rgba(56, 189, 248, 0.045)",
+      panelBg: "rgba(13, 21, 38, 0.78)",
+      panelBorder: "rgba(56, 189, 248, 0.28)",
+      boardBackdrop: "rgba(6, 10, 20, 0.68)",
+      boardBoundary: "rgba(56, 189, 248, 0.22)",
+      boardBoundaryWon: "rgba(52, 211, 153, 0.65)",
+      tileOff: "rgba(22, 33, 56, 0.92)",
+      tileOffBorder: "rgba(71, 85, 105, 0.45)",
+      tileOnCore: "rgba(103, 232, 249, 0.95)",
+      tileOnMid: "rgba(14, 165, 233, 0.85)",
+      tileOnEdge: "rgba(109, 40, 217, 0.75)",
+      tileOnBorder: "rgba(165, 243, 252, 0.75)",
+      tileHoverBorder: "#f8fafc",
+      tileAdjBorder: "rgba(192, 132, 252, 0.7)",
+      tileFocusBorder: "rgba(34, 211, 238, 0.75)",
+      tileHintBorder: "rgba(250, 204, 21, 0.95)",
+    },
+    tiles: {
+      minSize: 44,
+      maxSize: 120,
+      defaultGap: 14,
+      compactGap: 10,
+      boardPadding: 18,
+      cornerRadius: 14,
+    },
+  };
+
   // Logical reference layout scaled cleanly to fit any single screen
-  const VIEW_W = 1280;
-  const VIEW_H = 720;
+  const VIEW_W = CONFIG.view.width;
+  const VIEW_H = CONFIG.view.height;
 
   // Layout regions in logical coordinates
   const LAYOUT = {
     titleY: 58,
     playerPanel: { x: 46, y: 118, w: 280, h: 548, r: 18 },
     boardPanel: { x: 358, y: 118, w: 876, h: 548, r: 18 },
+  };
+
+  // Computed canvas & grid boundaries (updated responsively on resize / level load)
+  const bounds = {
+    canvas: { left: 0, top: 0, right: VIEW_W, bottom: VIEW_H, width: VIEW_W, height: VIEW_H },
+    board: { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 },
+    grid: { x: 0, y: 0, size: 0, cols: 3, rows: 3, tileSize: 0, gap: CONFIG.tiles.defaultGap },
   };
 
   // Handcrafted solvable levels (1 = powered ON, 0 = OFF).
@@ -188,12 +233,29 @@
     const pad = 42;
     const availW = panel.w - pad * 2;
     const availH = panel.h - pad * 2 - 42; // reserve space for header line
-    const size = Math.min(availW, availH, 420);
-    const gap = n >= 5 ? 10 : 14;
-    const cellSize = (size - gap * (n - 1)) / n;
+    const gap = n >= 5 ? CONFIG.tiles.compactGap : CONFIG.tiles.defaultGap;
+
+    // Compute responsive tile dimensions clamped within CONFIG.tiles min/max
+    const maxBoard = Math.min(availW, availH, 420);
+    const rawTile = (maxBoard - gap * (n - 1)) / n;
+    const tileSize = Math.max(CONFIG.tiles.minSize, Math.min(CONFIG.tiles.maxSize, rawTile));
+    const size = tileSize * n + gap * (n - 1);
+
     const x = panel.x + (panel.w - size) / 2;
     const y = panel.y + 52 + (panel.h - 52 - size) / 2;
-    state.boardRect = { x, y, size, cellSize, gap };
+    const bp = CONFIG.tiles.boardPadding;
+
+    // Sync legacy boardRect and explicit boundary descriptors
+    state.boardRect = { x, y, size, cellSize: tileSize, gap };
+    bounds.grid = { x, y, size, cols: n, rows: n, tileSize, gap };
+    bounds.board = {
+      left: x - bp,
+      top: y - bp,
+      right: x + size + bp,
+      bottom: y + size + bp,
+      width: size + bp * 2,
+      height: size + bp * 2,
+    };
   }
 
   function isSolved() {
@@ -296,7 +358,16 @@
     state.scale = Math.min(w / VIEW_W, h / VIEW_H);
     state.offsetX = (w - VIEW_W * state.scale) / 2;
     state.offsetY = (h - VIEW_H * state.scale) / 2;
+    bounds.canvas = {
+      left: 0,
+      top: 0,
+      right: VIEW_W,
+      bottom: VIEW_H,
+      width: VIEW_W,
+      height: VIEW_H,
+    };
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (state.grid.length > 0) computeBoardRect();
   }
 
   function toLogical(clientX, clientY) {
@@ -398,14 +469,14 @@
     ctx.save();
     // Base deep gaming navy
     const bgGrad = ctx.createLinearGradient(0, 0, VIEW_W, VIEW_H);
-    bgGrad.addColorStop(0, "#080d1a");
-    bgGrad.addColorStop(0.5, "#0b1224");
-    bgGrad.addColorStop(1, "#0f0d22");
+    bgGrad.addColorStop(0, CONFIG.colors.bgTop);
+    bgGrad.addColorStop(0.5, CONFIG.colors.bgMid);
+    bgGrad.addColorStop(1, CONFIG.colors.bgBottom);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
     // Subtle tactical grid lines
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.045)";
+    ctx.strokeStyle = CONFIG.colors.bgGridLine;
     ctx.lineWidth = 1;
     const step = 48;
     for (let x = 0; x <= VIEW_W; x += step) {
@@ -674,6 +745,117 @@
     buttons.forEach(drawButton);
   }
 
+  function renderBoundaries() {
+    const b = bounds.board;
+    ctx.save();
+    roundRect(b.left, b.top, b.width, b.height, CONFIG.tiles.cornerRadius + 2);
+    ctx.fillStyle = CONFIG.colors.boardBackdrop;
+    ctx.fill();
+    ctx.strokeStyle = state.won
+      ? CONFIG.colors.boardBoundaryWon
+      : CONFIG.colors.boardBoundary;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function renderTile(r, c, dt) {
+    const { x, y, tileSize, gap } = bounds.grid;
+    const target = state.grid[r][c];
+    state.anim[r][c] += (target - state.anim[r][c]) * Math.min(1, dt * 12);
+    state.pulse[r][c] = Math.max(0, state.pulse[r][c] - dt * 2.8);
+
+    const a = state.anim[r][c];
+    const pl = state.pulse[r][c];
+    const cx = x + c * (tileSize + gap);
+    const cy = y + r * (tileSize + gap);
+
+    const isHover =
+      state.hoverCell && state.hoverCell.r === r && state.hoverCell.c === c;
+    const isAdjHover =
+      state.hoverCell &&
+      Math.abs(state.hoverCell.r - r) + Math.abs(state.hoverCell.c - c) === 1;
+    const isFocus = state.focusCell.r === r && state.focusCell.c === c && !state.won;
+    const isHint =
+      state.hintCell && state.hintCell.r === r && state.hintCell.c === c;
+
+    ctx.save();
+    const pad = -pl * 3;
+    roundRect(
+      cx + pad,
+      cy + pad,
+      tileSize - pad * 2,
+      tileSize - pad * 2,
+      CONFIG.tiles.cornerRadius
+    );
+
+    ctx.fillStyle = CONFIG.colors.tileOff;
+    ctx.fill();
+
+    if (a > 0.01) {
+      const grad = ctx.createRadialGradient(
+        cx + tileSize * 0.35,
+        cy + tileSize * 0.3,
+        tileSize * 0.05,
+        cx + tileSize * 0.5,
+        cy + tileSize * 0.5,
+        tileSize * 0.85
+      );
+      grad.addColorStop(0, `rgba(103, 232, 249, ${0.95 * a})`);
+      grad.addColorStop(0.55, `rgba(14, 165, 233, ${0.85 * a})`);
+      grad.addColorStop(1, `rgba(109, 40, 217, ${0.75 * a})`);
+      ctx.fillStyle = grad;
+      ctx.shadowColor = `rgba(34, 211, 238, ${0.65 * a})`;
+      ctx.shadowBlur = 18 * a;
+      ctx.fill();
+    }
+
+    ctx.shadowBlur = 0;
+    if (isHint) {
+      const blink = 0.5 + 0.5 * Math.sin(state.time * 10);
+      ctx.strokeStyle = `rgba(250, 204, 21, ${0.55 + blink * 0.45})`;
+      ctx.lineWidth = 3.5;
+    } else if (isHover) {
+      ctx.strokeStyle = CONFIG.colors.tileHoverBorder;
+      ctx.lineWidth = 2.5;
+    } else if (isAdjHover) {
+      ctx.strokeStyle = CONFIG.colors.tileAdjBorder;
+      ctx.lineWidth = 2;
+    } else if (isFocus) {
+      ctx.strokeStyle = CONFIG.colors.tileFocusBorder;
+      ctx.lineWidth = 2;
+    } else {
+      ctx.strokeStyle =
+        a > 0.5 ? CONFIG.colors.tileOnBorder : CONFIG.colors.tileOffBorder;
+      ctx.lineWidth = 1.5;
+    }
+    ctx.stroke();
+
+    // Inner circuit diamond core
+    const midX = cx + tileSize / 2;
+    const midY = cy + tileSize / 2;
+    const innerR = tileSize * (0.14 + a * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(midX, midY - innerR);
+    ctx.lineTo(midX + innerR, midY);
+    ctx.lineTo(midX, midY + innerR);
+    ctx.lineTo(midX - innerR, midY);
+    ctx.closePath();
+    ctx.fillStyle = a > 0.5 ? "rgba(255, 255, 255, 0.9)" : "rgba(100, 116, 139, 0.35)";
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function renderGrid(dt) {
+    const { rows, cols } = bounds.grid;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        renderTile(r, c, dt);
+      }
+    }
+  }
+
   function drawPuzzleEnvironment(dt) {
     const p = LAYOUT.boardPanel;
     const lvl = LEVELS[state.levelIndex];
@@ -700,17 +882,9 @@
     ctx.fillText(`NODES ONLINE: ${litCount} / ${total}`, p.x + p.w - 28, p.y + 34);
     ctx.restore();
 
-    const { x, y, size, cellSize, gap } = state.boardRect;
+    const { x, y, size } = bounds.grid;
 
-    // Subtle frame around the grid
-    ctx.save();
-    roundRect(x - 18, y - 18, size + 36, size + 36, 16);
-    ctx.fillStyle = "rgba(6, 10, 20, 0.65)";
-    ctx.fill();
-    ctx.strokeStyle = state.won ? "rgba(52, 211, 153, 0.6)" : "rgba(56, 189, 248, 0.18)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
+    renderBoundaries();
 
     // Update hint timer
     if (state.hintTimer > 0) {
@@ -718,93 +892,7 @@
       if (state.hintTimer <= 0) state.hintCell = null;
     }
 
-    // Draw nodes
-    for (let r = 0; r < lvl.size; r++) {
-      for (let c = 0; c < lvl.size; c++) {
-        const target = state.grid[r][c];
-        state.anim[r][c] += (target - state.anim[r][c]) * Math.min(1, dt * 12);
-        state.pulse[r][c] = Math.max(0, state.pulse[r][c] - dt * 2.8);
-
-        const a = state.anim[r][c];
-        const pl = state.pulse[r][c];
-        const cx = x + c * (cellSize + gap);
-        const cy = y + r * (cellSize + gap);
-
-        const isHover =
-          state.hoverCell && state.hoverCell.r === r && state.hoverCell.c === c;
-        const isAdjHover =
-          state.hoverCell &&
-          Math.abs(state.hoverCell.r - r) + Math.abs(state.hoverCell.c - c) === 1;
-        const isFocus = state.focusCell.r === r && state.focusCell.c === c && !state.won;
-        const isHint =
-          state.hintCell && state.hintCell.r === r && state.hintCell.c === c;
-
-        ctx.save();
-        // Slight scale bump on pulse
-        const pad = -pl * 3;
-        roundRect(cx + pad, cy + pad, cellSize - pad * 2, cellSize - pad * 2, 14);
-
-        // Interpolated fill between dark off node and glowing cyan on node
-        const offFill = `rgba(22, 33, 56, 0.92)`;
-        ctx.fillStyle = offFill;
-        ctx.fill();
-
-        if (a > 0.01) {
-          const grad = ctx.createRadialGradient(
-            cx + cellSize * 0.35,
-            cy + cellSize * 0.3,
-            cellSize * 0.05,
-            cx + cellSize * 0.5,
-            cy + cellSize * 0.5,
-            cellSize * 0.85
-          );
-          grad.addColorStop(0, `rgba(103, 232, 249, ${0.95 * a})`);
-          grad.addColorStop(0.55, `rgba(14, 165, 233, ${0.85 * a})`);
-          grad.addColorStop(1, `rgba(109, 40, 217, ${0.75 * a})`);
-          ctx.fillStyle = grad;
-          ctx.shadowColor = `rgba(34, 211, 238, ${0.65 * a})`;
-          ctx.shadowBlur = 18 * a;
-          ctx.fill();
-        }
-
-        // Border highlight
-        ctx.shadowBlur = 0;
-        if (isHint) {
-          const blink = 0.5 + 0.5 * Math.sin(state.time * 10);
-          ctx.strokeStyle = `rgba(250, 204, 21, ${0.55 + blink * 0.45})`;
-          ctx.lineWidth = 3.5;
-        } else if (isHover) {
-          ctx.strokeStyle = "#f8fafc";
-          ctx.lineWidth = 2.5;
-        } else if (isAdjHover) {
-          ctx.strokeStyle = "rgba(192, 132, 252, 0.65)";
-          ctx.lineWidth = 2;
-        } else if (isFocus) {
-          ctx.strokeStyle = "rgba(34, 211, 238, 0.7)";
-          ctx.lineWidth = 2;
-        } else {
-          ctx.strokeStyle =
-            a > 0.5 ? "rgba(165, 243, 252, 0.7)" : "rgba(71, 85, 105, 0.45)";
-          ctx.lineWidth = 1.5;
-        }
-        ctx.stroke();
-
-        // Inner circuit diamond core
-        const midX = cx + cellSize / 2;
-        const midY = cy + cellSize / 2;
-        const innerR = cellSize * (0.14 + a * 0.05);
-        ctx.beginPath();
-        ctx.moveTo(midX, midY - innerR);
-        ctx.lineTo(midX + innerR, midY);
-        ctx.lineTo(midX, midY + innerR);
-        ctx.lineTo(midX - innerR, midY);
-        ctx.closePath();
-        ctx.fillStyle = a > 0.5 ? "rgba(255, 255, 255, 0.9)" : "rgba(100, 116, 139, 0.35)";
-        ctx.fill();
-
-        ctx.restore();
-      }
-    }
+    renderGrid(dt);
 
     // Win overlay inside the puzzle panel
     if (state.won) {
